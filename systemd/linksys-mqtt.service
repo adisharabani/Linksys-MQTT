@@ -1,0 +1,17 @@
+# Installed by infra/install.sh to /etc/systemd/system/linksys-mqtt.service.
+[Unit]
+Description=Linksys router devices to MQTT bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/linksys-mqtt/venv/bin/python -m linksys_mqtt -c /etc/linksys-mqtt.yaml
+WorkingDirectory=/opt/linksys-mqtt/app
+Restart=always
+RestartSec=5
+User=linksys-mqtt
+Group=linksys-mqtt
+
+[Install]
+WantedBy=multi-user.target

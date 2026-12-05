@@ -1,0 +1,15 @@
+# linksys-mqtt configuration. Holds the router's admin password: keep it readable only by the service.
+
+router: 192.168.1.1          # the main Linksys node (JNAP API on port 80)
+# username: admin            # always "admin" on Linksys Smart Wi‑Fi routers
+password: CHANGE-ME          # the router's admin password (the one for its local web page / the Linksys app)
+# poll: 5                    # seconds between checks for changes (only what changed: a tiny request)
+# full_every: 60             # seconds between full reads (devices, DHCP leases and reservations, SSIDs)
+
+mqtt:
+  host: 127.0.0.1
+  port: 1883
+  prefix: linksys            # topic root: linksys/<ssid>/<MAC>, linksys/$status, …
+  # username: ...            # optional, if the broker requires auth
+  # password: ...
+  # client_id: linksys-mqtt

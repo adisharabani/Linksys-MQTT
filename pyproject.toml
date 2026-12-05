@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "linksys-mqtt"
+version = "0.1.0"
+description = "Publish a Linksys (Velop) router's devices to MQTT, and rename, reserve or forget them from MQTT."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["aiomqtt>=2", "PyYAML>=6"]
+
+[project.scripts]
+linksys-mqtt = "linksys_mqtt.__main__:main"
+
+[tool.setuptools]
+packages = ["linksys_mqtt"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

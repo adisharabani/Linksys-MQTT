@@ -1,0 +1,221 @@
+import asyncio
+import json
+
+import pytest
+
+from linksys_mqtt import model
+from linksys_mqtt.bridge import Bridge
+from linksys_mqtt.config import ConfigError, parse_config
+from linksys_mqtt.jnap import JnapError
+
+MASTER = {"deviceID": "n1", "nodeType": "Master", "friendlyName": "Linksys1", "model": {"modelNumber": "MX42"},
+          "properties": [{"name": "userDeviceLocation", "value": "Ground Floor"}],
+          "connections": [{"macAddress": "00:00:00:00:00:01", "ipAddress": "192.168.1.1"}]}
+SAT = {"deviceID": "n2", "nodeType": "Slave", "friendlyName": "Linksys2", "properties": [{"name": "userDeviceLocation", "value": "Attic"}],
+       "connections": []}
+PHONE = {"deviceID": "d1", "friendlyName": "iPhone", "model": {"deviceType": "Mobile", "manufacturer": "Apple"},
+         "properties": [{"name": "userDeviceName", "value": "Dana's iPhone"}],
+         "knownInterfaces": [{"macAddress": "aa:bb:cc:00:00:01", "interfaceType": "Wireless", "band": "5GHz"}],
+         "connections": [{"macAddress": "AA:BB:CC:00:00:01", "ipAddress": "192.168.1.57", "parentDeviceID": "n1"}]}
+GUEST = {"deviceID": "d2", "friendlyName": "", "model": {"manufacturer": "Samsung"},
+         "knownInterfaces": [{"macAddress": "AA:BB:CC:00:00:02", "interfaceType": "Wireless", "band": "2.4GHz"}],
+         "connections": [{"macAddress": "AA:BB:CC:00:00:02", "ipAddress": "192.168.3.20", "isGuest": True, "parentDeviceID": "n1"}]}
+PI = {"deviceID": "d3", "friendlyName": "homepi", "knownInterfaces": [{"macAddress": "AA:BB:CC:00:00:03", "interfaceType": "Wired"}],
+      "connections": [{"macAddress": "AA:BB:CC:00:00:03", "ipAddress": "192.168.1.72", "parentDeviceID": "n1"}]}
+OLD = {"deviceID": "d4", "friendlyName": "Old Laptop", "knownInterfaces": [{"macAddress": "AA:BB:CC:00:00:04", "interfaceType": "Wireless"}],
+       "connections": []}
+LAN = {"ipAddress": "192.168.1.1", "networkPrefixLength": 24, "hostName": "Linksys", "isDHCPEnabled": True,
+       "dhcpSettings": {"reservations": [{"macAddress": "AA:BB:CC:00:00:03", "ipAddress": "192.168.1.72", "description": "homepi"}]}}
+LEASES = [{"macAddress": "AA:BB:CC:00:00:02", "hostName": "Galaxy-A73", "ipAddress": "192.168.3.20"},
+          {"macAddress": "AA:BB:CC:00:00:04", "hostName": "old-laptop", "ipAddress": "192.168.1.90"}]
+
+
+def test_clients_mapping():
+    c = model.clients([MASTER, SAT, PHONE, GUEST, PI, OLD], LAN, LEASES, "Experience", "Friends", {}, 1000)
+    assert set(c) == {"AA:BB:CC:00:00:01", "AA:BB:CC:00:00:02", "AA:BB:CC:00:00:03", "AA:BB:CC:00:00:04"}   # nodes aren't clients
+    phone = c["AA:BB:CC:00:00:01"]
+    assert phone["ssid"] == "Experience" and phone["online"]
+    cfg = phone["config"]
+    assert cfg["name"] == "Dana's iPhone" and cfg["original"] == "iPhone" and cfg["user_name"] == "Dana's iPhone"
+    assert cfg["ip"] == "192.168.1.57" and cfg["node"] == "Ground Floor" and cfg["band"] == "5GHz" and cfg["connection"] == "wireless"
+    assert cfg["reserved"] is False and cfg["since"] == 1000 and cfg["manufacturer"] == "Apple" and cfg["type"] == "Mobile"
+    g = c["AA:BB:CC:00:00:02"]
+    assert g["ssid"] == "Friends" and g["config"]["network"] == "guest" and g["config"]["name"] == "Galaxy-A73"   # DHCP hostname
+    pi = c["AA:BB:CC:00:00:03"]
+    assert pi["ssid"] == "Experience" and pi["config"]["connection"] == "wired"
+    assert pi["config"]["reserved"] and pi["config"]["reserved_ip"] == "192.168.1.72"
+    old = c["AA:BB:CC:00:00:04"]
+    assert not old["online"] and old["ssid"] == "Experience" and old["config"]["ip"] == "192.168.1.90" and old["config"]["node"] == ""
+
+
+def test_offline_keeps_last_network_and_since():
+    prev = {"AA:BB:CC:00:00:04": {"ssid": "Friends", "online": False, "config": {"since": 500, "network": "guest", "ip": "192.168.3.9"}},
+            "AA:BB:CC:00:00:01": {"ssid": "Experience", "online": False, "config": {"since": 400}}}
+    c = model.clients([PHONE, OLD], LAN, [], "Experience", "Friends", prev, 1000)
+    assert c["AA:BB:CC:00:00:04"]["ssid"] == "Friends" and c["AA:BB:CC:00:00:04"]["config"]["since"] == 500
+    assert c["AA:BB:CC:00:00:04"]["config"]["ip"] == "192.168.3.9"
+    assert c["AA:BB:CC:00:00:01"]["config"]["since"] == 1000          # it just came online
+
+
+def test_ssids_and_mesh_and_networks():
+    radios = {"radios": [{"radioID": "RADIO_2.4GHz", "settings": {"ssid": "Experience"}}]}
+    guest = {"isGuestNetworkEnabled": True, "radios": [{"guestSSID": "Friends/Guests"}]}
+    assert model.ssids(radios, guest) == ("Experience", "Friends_Guests")
+    assert model.ssids(None, None) == ("main", "guest")
+    m = model.mesh([MASTER, SAT, PHONE])
+    assert [(n["location"], n["online"], n["role"]) for n in m] == [("Ground Floor", True, "Master"), ("Attic", False, "Slave")]
+    assert model.networks(LAN, "Experience", "Friends", True) == {
+        "Experience": {"guest": False, "subnet": "192.168.1.0/24", "router": "192.168.1.1"}, "Friends": {"guest": True, "enabled": True}}
+
+
+def test_topics_and_stale():
+    assert model.client_topic("linksys", "linksys/Experience/AA:BB:CC:00:00:01") == ("Experience", "AA:BB:CC:00:00:01", False)
+    assert model.client_topic("linksys", "linksys/Experience/AA:BB:CC:00:00:01/$config") == ("Experience", "AA:BB:CC:00:00:01", True)
+    assert model.client_topic("linksys", "linksys/$status") is None
+    assert model.client_topic("linksys", "linksys/Experience/aa:bb:cc:00:00:01") is None
+    seen = {"linksys/Experience/AA:BB:CC:00:00:09": "offline", "linksys/Experience/AA:BB:CC:00:00:09/$config": "{}",
+            "linksys/$status": "online", "linksys/Experience/AA:BB:CC:00:00:01": "online"}
+    want = {"linksys/Experience/AA:BB:CC:00:00:01": "online"}
+    assert model.stale("linksys", seen, want) == ["linksys/Experience/AA:BB:CC:00:00:09", "linksys/Experience/AA:BB:CC:00:00:09/$config"]
+
+
+class FakeJnap:
+    def __init__(self):
+        self.devs = [MASTER, PHONE, GUEST, OLD]
+        self.revision = 10
+        self.changes: dict = {"devices": [], "deletedDeviceIDs": []}
+        self.calls = []
+        self.fail = False
+
+    async def devices(self, since=None):
+        if self.fail:
+            raise OSError("no route to host")
+        self.calls.append(("devices", since))
+        if since is None:
+            return {"revision": self.revision, "devices": [dict(d) for d in self.devs]}
+        return {"revision": self.revision, **self.changes}
+
+    async def optional(self, action):
+        return {"router/GetLANSettings": LAN, "router/GetDHCPClientLeases": {"leases": LEASES},
+                "wirelessap/GetRadioInfo": {"radios": [{"settings": {"ssid": "Experience"}}]},
+                "guestnetwork/GetGuestRadioSettings": {"isGuestNetworkEnabled": True, "radios": [{"guestSSID": "Friends"}]}}.get(action)
+
+    async def rename(self, device_id, name):
+        self.calls.append(("rename", device_id, name))
+
+    async def reserve(self, mac, ip, description=""):
+        self.calls.append(("reserve", mac, ip, description))
+
+    async def forget(self, device_id):
+        self.calls.append(("forget", device_id))
+
+    async def reboot(self):
+        self.calls.append(("reboot",))
+
+
+class FakeClient:
+    def __init__(self, bridge):
+        self.bridge, self.sent = bridge, []
+
+    async def publish(self, topic, payload, qos=1, retain=False):
+        p = payload.decode() if isinstance(payload, bytes) else payload
+        self.sent.append((topic, p, retain))
+        self.bridge.on_message(topic, p)   # the broker echoes it back (we're subscribed to linksys/#)
+
+
+def make():
+    cfg = parse_config({"router": "192.168.1.1", "password": "x"})
+    b = Bridge(cfg, jnap=FakeJnap())
+    return b, FakeClient(b)
+
+
+def test_publish_only_changes_and_clean_up():
+    b, client = make()
+    run = asyncio.run
+    # left from an earlier run: a device the router no longer lists, and the phone under the wrong network
+    b.on_message("linksys/Experience/AA:BB:CC:00:00:99", "offline")
+    b.on_message("linksys/Experience/AA:BB:CC:00:00:99/$config", '{"name":"gone"}')
+    b.on_message("linksys/Friends/AA:BB:CC:00:00:01", "offline")
+    run(b.read_full())
+    run(b.publish_state(client))
+    topics = {t: p for t, p, _ in client.sent}
+    assert topics["linksys/Experience/AA:BB:CC:00:00:01"] == "online"
+    assert json.loads(topics["linksys/Experience/AA:BB:CC:00:00:01/$config"])["name"] == "Dana's iPhone"
+    assert topics["linksys/Friends/AA:BB:CC:00:00:02"] == "online"
+    assert topics["linksys/Experience/AA:BB:CC:00:00:04"] == "offline"
+    assert topics["linksys/Experience/AA:BB:CC:00:00:99"] == "" and topics["linksys/Experience/AA:BB:CC:00:00:99/$config"] == ""
+    assert topics["linksys/Friends/AA:BB:CC:00:00:01"] == ""
+    assert all(r for t, p, r in client.sent)                                   # all retained
+    assert json.loads(topics["linksys/$networks"])["Friends"]["guest"] is True
+    # nothing changed: nothing published
+    client.sent.clear()
+    assert run(b.publish_state(client)) == 0 and client.sent == []
+    # the phone leaves, the old laptop is forgotten by the router: only those change
+    b.jnap.revision = 11
+    phone_off = {**PHONE, "connections": []}
+    b.jnap.changes = {"devices": [phone_off], "deletedDeviceIDs": ["d4"]}
+    assert run(b.read_changes()) is True
+    run(b.publish_state(client))
+    changed = {t: p for t, p, _ in client.sent}
+    assert changed["linksys/Experience/AA:BB:CC:00:00:01"] == "offline"
+    assert changed["linksys/Experience/AA:BB:CC:00:00:04"] == "" and changed["linksys/Experience/AA:BB:CC:00:00:04/$config"] == ""
+    assert "linksys/Friends/AA:BB:CC:00:00:02" not in changed
+    # no change since the last revision
+    b.jnap.changes = {"devices": [], "deletedDeviceIDs": []}
+    assert run(b.read_changes()) is False
+
+
+def test_commands():
+    b, client = make()
+    run = asyncio.run
+    run(b.read_full())
+    p = b.parse_command
+    assert p("linksys/Experience/AA:BB:CC:00:00:01/name/set", "Dana") == {
+        "action": "name", "mac": "AA:BB:CC:00:00:01", "value": "Dana", "request": "", "description": "",
+        "topic": "linksys/Experience/AA:BB:CC:00:00:01/name/set"}
+    c = p("linksys/x/aa:bb:cc:00:00:01/reserve/set", '{"value": "192.168.1.57", "request": "r1", "description": "Dana"}')
+    assert c["mac"] == "AA:BB:CC:00:00:01" and c["value"] == "192.168.1.57" and c["request"] == "r1" and c["description"] == "Dana"
+    assert p("linksys/$reboot/set", "")["action"] == "reboot"
+    assert p("linksys/Experience/AA:BB:CC:00:00:01/colour/set", "x") is None
+    assert p("linksys/Experience/AA:BB:CC:00:00:01", "online") is None
+    run(b.run_command(p("linksys/Experience/AA:BB:CC:00:00:01/name/set", "")))
+    assert b.jnap.calls[-1] == ("rename", "d1", "")
+    run(b.run_command(p("linksys/Experience/AA:BB:CC:00:00:04/reserve/set", "192.168.1.90")))
+    assert b.jnap.calls[-1] == ("reserve", "AA:BB:CC:00:00:04", "192.168.1.90", "Old Laptop")
+    with pytest.raises(JnapError, match="connected"):
+        run(b.run_command(p("linksys/Experience/AA:BB:CC:00:00:01/forget/set", "")))
+    run(b.run_command(p("linksys/Experience/AA:BB:CC:00:00:04/forget/set", "")))
+    assert b.jnap.calls[-1] == ("forget", "d4")
+    with pytest.raises(JnapError, match="doesn't list"):
+        run(b.run_command(p("linksys/Experience/AA:BB:CC:00:00:77/name/set", "x")))
+
+    async def worker_once():
+        b._commands.put_nowait(p("linksys/Experience/AA:BB:CC:00:00:77/name/set", '{"value": "x", "request": "r9"}'))
+        task = asyncio.create_task(b._worker(client))
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if any(t == "linksys/$result" for t, _, _ in client.sent):
+                break
+        task.cancel()
+    run(worker_once())
+    result = next(json.loads(pl) for t, pl, r in client.sent if t == "linksys/$result")
+    assert result["request"] == "r9" and result["ok"] is False and "doesn't list" in result["error"]
+    assert not next(r for t, pl, r in client.sent if t == "linksys/$result")   # not retained
+
+
+def test_nothing_cleared_while_the_router_is_down():
+    b, client = make()
+    b.on_message("linksys/Experience/AA:BB:CC:00:00:01", "online")
+    b.jnap.fail = True
+    with pytest.raises(OSError):
+        asyncio.run(b.read_full())
+    assert client.sent == []
+
+
+def test_config():
+    with pytest.raises(ConfigError):
+        parse_config({"router": "192.168.1.1"})
+    c = parse_config({"router": "192.168.1.1", "password": "p", "mqtt": {"prefix": "/net/linksys/", "username": "u"}})
+    assert c.mqtt.prefix == "net/linksys" and c.poll == 5 and c.full_every == 60 and c.username == "admin"
+    with pytest.raises(ConfigError):
+        parse_config({"router": "r", "password": "p", "poll": 0.5})
