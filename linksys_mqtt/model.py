@@ -76,7 +76,7 @@ def mesh(devices: list[dict]) -> list[dict]:
 
 
 def clients(devices: list[dict], lan: dict | None, leases: list[dict] | None, main: str, guest: str,
-            previous: dict[str, dict], now: float) -> dict[str, dict]:
+            previous: dict[str, dict], now: float, signals: dict[str, int] | None = None) -> dict[str, dict]:
     """MAC → {"ssid", "online", "config"} for every client the router lists. `previous` is what's published
     now (MAC → {"ssid", "online", "config"}): where an offline client was last seen, its last address, and
     since when it's been online/offline."""
@@ -124,7 +124,7 @@ def clients(devices: list[dict], lan: dict | None, leases: list[dict] | None, ma
                 "connection": "wired" if kind == "wired" else "wireless" if kind else "",
                 "band": i.get("band") or "",
                 "node": node_label(c.get("parentDeviceID")) if online else "",
-                "signal": _signal(c) if online else None,
+                "signal": _signal((signals or {}).get(mac)) if online else None,
                 "manufacturer": prop(d, "userDeviceManufacturer") or model.get("manufacturer") or "",
                 "model": prop(d, "userDeviceModelNumber") or model.get("modelNumber") or "",
                 "type": prop(d, "userDeviceType") or model.get("deviceType") or "",
@@ -138,10 +138,20 @@ def clients(devices: list[dict], lan: dict | None, leases: list[dict] | None, ma
     return out
 
 
-def _signal(conn: dict):
+def _signal(v):
     """Wi-Fi signal in dBm, rounded to 5 so the retained topic doesn't change with every flutter (None: wired / unknown)."""
-    v = (conn.get("wireless") or {}).get("signalDecibels")
     return int(round(v / 5.0) * 5) if isinstance(v, (int, float)) and v < 0 else None
+
+
+def wifi_signals(out: dict | None) -> dict[str, int]:
+    """MAC → signalDecibels from nodes/networkconnections/GetNodesWirelessNetworkConnections."""
+    sig = {}
+    for n in (out or {}).get("nodeWirelessConnections") or []:
+        for c in n.get("connections") or []:
+            v = (c.get("wireless") or {}).get("signalDecibels")
+            if mac_of(c.get("macAddress")) and v is not None:
+                sig[mac_of(c["macAddress"])] = v
+    return sig
 
 
 def _addr(ip: str):

@@ -59,6 +59,7 @@ class Bridge:
         self.revision: int | None = None
         self.lan: dict | None = None
         self.leases: list[dict] = []
+        self.signals: dict[str, int] = {}       # MAC -> Wi-Fi signal (dBm), from the full read
         self.main, self.guest, self.guest_enabled = "main", "guest", False
         self.full_at = 0.0
         self.missing: dict[str, float] = {}     # MAC -> when the router first stopped listing it as connected (still published online)
@@ -77,6 +78,9 @@ class Bridge:
         leases = await self.jnap.optional("router/GetDHCPClientLeases")
         if leases is not None:
             self.leases = leases.get("leases") or []
+        wireless = await self.jnap.optional("nodes/networkconnections/GetNodesWirelessNetworkConnections")
+        if wireless is not None:
+            self.signals = model.wifi_signals(wireless)
         radios = await self.jnap.optional("wirelessap/GetRadioInfo")
         guest = await self.jnap.optional("guestnetwork/GetGuestRadioSettings")
         if radios is not None or guest is not None:
@@ -106,7 +110,7 @@ class Bridge:
         devs = list(self.devices.values())
         now = now if now is not None else time.time()
         previous = model.previous_from(self.p, self.seen)
-        state = model.clients(devs, self.lan, self.leases, self.main, self.guest, previous, now)
+        state = model.clients(devs, self.lan, self.leases, self.main, self.guest, previous, now, self.signals)
         self._hold_missing(state, previous, now)
         nets = model.networks(self.lan, self.main, self.guest, self.guest_enabled)
         return model.desired(self.p, state, model.mesh(devs), nets), state
