@@ -124,7 +124,7 @@ def clients(devices: list[dict], lan: dict | None, leases: list[dict] | None, ma
                 "connection": "wired" if kind == "wired" else "wireless" if kind else "",
                 "band": i.get("band") or "",
                 "node": node_label(c.get("parentDeviceID")) if online else "",
-                "signal": _signal((signals or {}).get(mac)) if online else None,
+                "signal": _signal((signals or {}).get(mac)) if online and kind != "wired" else None,
                 "manufacturer": prop(d, "userDeviceManufacturer") or model.get("manufacturer") or "",
                 "model": prop(d, "userDeviceModelNumber") or model.get("modelNumber") or "",
                 "type": prop(d, "userDeviceType") or model.get("deviceType") or "",
