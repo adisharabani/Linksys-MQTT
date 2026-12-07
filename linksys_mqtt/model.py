@@ -124,6 +124,7 @@ def clients(devices: list[dict], lan: dict | None, leases: list[dict] | None, ma
                 "connection": "wired" if kind == "wired" else "wireless" if kind else "",
                 "band": i.get("band") or "",
                 "node": node_label(c.get("parentDeviceID")) if online else "",
+                "signal": _signal(c) if online else None,
                 "manufacturer": prop(d, "userDeviceManufacturer") or model.get("manufacturer") or "",
                 "model": prop(d, "userDeviceModelNumber") or model.get("modelNumber") or "",
                 "type": prop(d, "userDeviceType") or model.get("deviceType") or "",
@@ -135,6 +136,12 @@ def clients(devices: list[dict], lan: dict | None, leases: list[dict] | None, ma
             }
             out[mac] = {"ssid": ssid, "online": online, "config": config}
     return out
+
+
+def _signal(conn: dict):
+    """Wi-Fi signal in dBm, rounded to 5 so the retained topic doesn't change with every flutter (None: wired / unknown)."""
+    v = (conn.get("wireless") or {}).get("signalDecibels")
+    return int(round(v / 5.0) * 5) if isinstance(v, (int, float)) and v < 0 else None
 
 
 def _addr(ip: str):
