@@ -29,6 +29,13 @@ seen on. When a device moves to the other network, or the router stops listing i
 dropped by the router), its old retained topics are cleared – also ones left from an earlier run, which
 the service learns from the broker when it starts. Nothing is cleared while the router doesn't answer.
 
+**Grace time.** The router often loses sight of a device for a few seconds – a phone moving between mesh
+nodes, a sleeping Apple TV – and then lists it again. So a device that disappears stays `online`, with
+its last details, for `offline_grace` seconds (default 60). If it's back within that time, nothing says
+it was away: no message at all if it's back where it was, only its new `$config` (node, band, address) if
+it moved. If it isn't back, it's published `offline` then, and `since` says when the router first missed
+it – not when the grace time ended. So a device that really leaves shows as offline up to a minute late.
+
 ### `$config`
 
 ```json
@@ -71,7 +78,8 @@ service re-reads the router, so its topics already show the change when the resu
 ## Configure
 
 Copy `config.example.yaml`. `router` (the main node's address) and `password` (the router's admin
-password) are required.
+password) are required. Optional: `poll`, `full_every`, and `offline_grace` (seconds a device that
+disappeared stays `online` before it's published `offline`; 0 publishes at once).
 
 ## Run
 

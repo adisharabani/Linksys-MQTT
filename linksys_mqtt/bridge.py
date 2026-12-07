@@ -22,6 +22,12 @@ list, DHCP leases and reservations, SSIDs). It publishes only what differs from 
 and clears the retained topics of clients the router no longer lists (or that moved to another
 network) – also ones left from before it started, which it learns from the broker's retained messages.
 Nothing is cleared while the router doesn't answer.
+
+The router often loses sight of a device for a few seconds (a phone moving between mesh nodes, a sleeping
+Apple TV) and then lists it again. So a device that disappears stays "online", with its last details, for
+`offline_grace` seconds (default 60). If it's back within that time nothing says it was away: no message
+at all if it's back where it was, only its new `$config` (node, band, address) if it moved. If it isn't,
+it goes "offline" then, with `since` saying when the router first missed it.
 """
 
 from __future__ import annotations
@@ -55,6 +61,7 @@ class Bridge:
         self.leases: list[dict] = []
         self.main, self.guest, self.guest_enabled = "main", "guest", False
         self.full_at = 0.0
+        self.missing: dict[str, float] = {}     # MAC -> when the router first stopped listing it as connected (still published online)
         self.lock = asyncio.Lock()
         self._commands: asyncio.Queue = asyncio.Queue()
         self._poll_now = asyncio.Event()
@@ -97,15 +104,45 @@ class Bridge:
 
     def wanted(self, now: float | None = None) -> tuple[dict[str, str], dict[str, dict]]:
         devs = list(self.devices.values())
-        state = model.clients(devs, self.lan, self.leases, self.main, self.guest, model.previous_from(self.p, self.seen),
-                              now if now is not None else time.time())
+        now = now if now is not None else time.time()
+        previous = model.previous_from(self.p, self.seen)
+        state = model.clients(devs, self.lan, self.leases, self.main, self.guest, previous, now)
+        self._hold_missing(state, previous, now)
         nets = model.networks(self.lan, self.main, self.guest, self.guest_enabled)
         return model.desired(self.p, state, model.mesh(devs), nets), state
 
-    async def publish_state(self, client: aiomqtt.Client) -> int:
+    def _hold_missing(self, state: dict[str, dict], previous: dict[str, dict], now: float) -> None:
+        """The grace time: a client published as online that the router no longer lists as connected stays as
+        it's published until `offline_grace` seconds have passed; then it goes offline, since when it was first missed."""
+        grace = self.cfg.offline_grace
+        for mac in list(self.missing):
+            c = state.get(mac)
+            if c is None or c["online"]:   # forgotten by the router, or back
+                missed = self.missing.pop(mac)
+                if c:
+                    log.info("back after %ds, never published as offline: %s (%s)", now - missed, c["config"]["name"], mac)
+        if grace <= 0:
+            return
+        for mac, c in state.items():
+            prev = previous.get(mac) or {}
+            if c["online"] or prev.get("online") is not True or "config" not in prev:
+                continue
+            missed = self.missing.setdefault(mac, now)
+            if now - missed < grace:
+                state[mac] = {"ssid": prev["ssid"], "online": True, "config": prev["config"]}
+            else:
+                del self.missing[mac]
+                c["config"]["since"] = round(missed)
+
+    def grace_due(self, now: float | None = None) -> bool:
+        """Some client's grace time is over: publish, even though the router reports nothing new."""
+        now = now if now is not None else time.time()
+        return any(now - t >= self.cfg.offline_grace for t in self.missing.values())
+
+    async def publish_state(self, client: aiomqtt.Client, now: float | None = None) -> int:
         """Publish what differs from the broker; clear clients that are gone. Returns how many messages."""
         before = model.previous_from(self.p, self.seen)
-        want, state = self.wanted()
+        want, state = self.wanted(now)
         n = 0
         for topic, payload in want.items():
             if self.seen.get(topic) != payload:
@@ -256,7 +293,7 @@ class Bridge:
                         changed = True
                     else:
                         changed = await self.read_changes()
-                    if changed:
+                    if changed or self.grace_due():
                         n = await self.publish_state(client)
                         if n:
                             log.debug("published %d message(s)", n)

@@ -5,6 +5,8 @@ router: 192.168.1.1          # the main Linksys node (JNAP API on port 80)
 password: CHANGE-ME          # the router's admin password (the one for its local web page / the Linksys app)
 # poll: 5                    # seconds between checks for changes (only what changed: a tiny request)
 # full_every: 60             # seconds between full reads (devices, DHCP leases and reservations, SSIDs)
+# offline_grace: 60          # seconds a device that disappeared stays "online" before it's published offline:
+                             # the router often loses a device for a moment (0: publish at once)
 
 mqtt:
   host: 127.0.0.1

@@ -123,8 +123,8 @@ class FakeClient:
         self.bridge.on_message(topic, p)   # the broker echoes it back (we're subscribed to linksys/#)
 
 
-def make():
-    cfg = parse_config({"router": "192.168.1.1", "password": "x"})
+def make(grace=0):
+    cfg = parse_config({"router": "192.168.1.1", "password": "x", "offline_grace": grace})
     b = Bridge(cfg, jnap=FakeJnap())
     return b, FakeClient(b)
 
@@ -203,6 +203,57 @@ def test_commands():
     assert not next(r for t, pl, r in client.sent if t == "linksys/$result")   # not retained
 
 
+def test_grace_time():
+    run = asyncio.run
+    b, client = make(grace=60)
+    topic = "linksys/Experience/AA:BB:CC:00:00:01"
+
+    def router_says(phone, rev):
+        b.jnap.revision, b.jnap.changes = rev, {"devices": [phone], "deletedDeviceIDs": []}
+        assert run(b.read_changes()) is True
+
+    run(b.read_full())
+    run(b.publish_state(client, now=1000))
+    since = json.loads(b.seen[topic + "/$config"])["since"]
+    client.sent.clear()
+    away = {**PHONE, "connections": []}
+    # gone and back where it was within the grace time: not a single message
+    router_says(away, 11)
+    assert run(b.publish_state(client, now=1010)) == 0 and not b.grace_due(1050)
+    router_says(PHONE, 12)
+    assert run(b.publish_state(client, now=1030)) == 0 and client.sent == [] and b.missing == {}
+    # gone and back on another node: only the new $config, still online since the same time
+    router_says(away, 13)
+    assert run(b.publish_state(client, now=1100)) == 0
+    b.devices["n2"] = {**SAT, "connections": [{"macAddress": "00:00:00:00:00:02", "ipAddress": "192.168.1.2"}]}
+    router_says({**PHONE, "connections": [{**PHONE["connections"][0], "parentDeviceID": "n2"}]}, 14)
+    run(b.publish_state(client, now=1120))
+    assert sorted(t for t, p, r in client.sent) == ["linksys/$mesh", topic + "/$config"]   # ($mesh: the test's satellite came up)
+    cfg = json.loads(dict((t, p) for t, p, r in client.sent)[topic + "/$config"])
+    assert cfg["node"] == "Attic" and cfg["since"] == since and b.seen[topic] == "online"
+    # really gone: offline once the grace time is over, since when the router first missed it
+    client.sent.clear()
+    router_says(away, 15)
+    assert run(b.publish_state(client, now=1200)) == 0
+    assert run(b.publish_state(client, now=1259)) == 0 and not b.grace_due(1259) and b.grace_due(1260)
+    run(b.publish_state(client, now=1261))
+    sent = {t: p for t, p, r in client.sent}
+    assert sent[topic] == "offline" and json.loads(sent[topic + "/$config"])["since"] == 1200 and b.missing == {}
+    client.sent.clear()
+    assert run(b.publish_state(client, now=1300)) == 0
+    # a device that was already offline isn't held; one the router forgets while held is cleared at once
+    router_says(PHONE, 16)
+    run(b.publish_state(client, now=1400))
+    router_says(away, 17)
+    run(b.publish_state(client, now=1410))
+    assert "AA:BB:CC:00:00:01" in b.missing
+    b.jnap.revision, b.jnap.changes = 18, {"devices": [], "deletedDeviceIDs": ["d1"]}
+    run(b.read_changes())
+    client.sent.clear()
+    run(b.publish_state(client, now=1415))
+    assert (topic, "", True) in client.sent and b.missing == {}
+
+
 def test_nothing_cleared_while_the_router_is_down():
     b, client = make()
     b.on_message("linksys/Experience/AA:BB:CC:00:00:01", "online")
@@ -216,6 +267,6 @@ def test_config():
     with pytest.raises(ConfigError):
         parse_config({"router": "192.168.1.1"})
     c = parse_config({"router": "192.168.1.1", "password": "p", "mqtt": {"prefix": "/net/linksys/", "username": "u"}})
-    assert c.mqtt.prefix == "net/linksys" and c.poll == 5 and c.full_every == 60 and c.username == "admin"
+    assert c.mqtt.prefix == "net/linksys" and c.poll == 5 and c.full_every == 60 and c.offline_grace == 60 and c.username == "admin"
     with pytest.raises(ConfigError):
         parse_config({"router": "r", "password": "p", "poll": 0.5})

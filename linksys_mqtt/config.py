@@ -5,6 +5,7 @@
     password: ...              # the router's admin password
     poll: 5                    # seconds between checks for changes (cheap: only what changed)
     full_every: 60             # seconds between full reads (device list, DHCP leases and reservations, SSIDs)
+    offline_grace: 60          # seconds a device that disappeared stays "online" before it's published offline (0: none)
     mqtt:
       host: 127.0.0.1
       port: 1883
@@ -44,6 +45,7 @@ class Config:
     username: str = "admin"
     poll: float = 5.0
     full_every: float = 60.0
+    offline_grace: float = 60.0
 
 
 def _str(v) -> str:
@@ -67,8 +69,11 @@ def parse_config(data: dict) -> Config:
         raise ConfigError("poll must be at least 1 second")
     if full < poll:
         raise ConfigError("full_every must be at least poll")
+    grace = float(data.get("offline_grace", 60))
+    if grace < 0:
+        raise ConfigError("offline_grace can't be negative")
     return Config(router=_str(data["router"]), password=str(data["password"]), username=_str(data.get("username", "admin")),
-                  poll=poll, full_every=full, mqtt=mqtt)
+                  poll=poll, full_every=full, offline_grace=grace, mqtt=mqtt)
 
 
 def load_config(path: str | Path) -> Config:
