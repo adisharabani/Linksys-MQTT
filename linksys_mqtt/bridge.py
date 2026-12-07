@@ -110,7 +110,7 @@ class Bridge:
         devs = list(self.devices.values())
         now = now if now is not None else time.time()
         previous = model.previous_from(self.p, self.seen)
-        state = model.clients(devs, self.lan, self.leases, self.main, self.guest, previous, now, self.signals)
+        state = model.clients(devs, self.lan, self.leases, self.main, self.guest, previous, now, self.signals, self.cfg.signal_step)
         self._hold_missing(state, previous, now)
         nets = model.networks(self.lan, self.main, self.guest, self.guest_enabled)
         return model.desired(self.p, state, model.mesh(devs), nets), state

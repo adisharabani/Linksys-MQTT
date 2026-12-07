@@ -6,6 +6,7 @@
     poll: 5                    # seconds between checks for changes (cheap: only what changed)
     full_every: 60             # seconds between full reads (device list, DHCP leases and reservations, SSIDs)
     offline_grace: 60          # seconds a device that disappeared stays "online" before it's published offline (0: none)
+    signal_step: 3             # dBm: a device's Wi-Fi signal is republished only when it moved by more than this
     mqtt:
       host: 127.0.0.1
       port: 1883
@@ -46,6 +47,7 @@ class Config:
     poll: float = 5.0
     full_every: float = 60.0
     offline_grace: float = 60.0
+    signal_step: float = 3.0
 
 
 def _str(v) -> str:
@@ -72,8 +74,11 @@ def parse_config(data: dict) -> Config:
     grace = float(data.get("offline_grace", 60))
     if grace < 0:
         raise ConfigError("offline_grace can't be negative")
+    step = float(data.get("signal_step", 3))
+    if step < 0:
+        raise ConfigError("signal_step can't be negative")
     return Config(router=_str(data["router"]), password=str(data["password"]), username=_str(data.get("username", "admin")),
-                  poll=poll, full_every=full, offline_grace=grace, mqtt=mqtt)
+                  poll=poll, full_every=full, offline_grace=grace, signal_step=step, mqtt=mqtt)
 
 
 def load_config(path: str | Path) -> Config:

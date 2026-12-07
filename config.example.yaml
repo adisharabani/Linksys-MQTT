@@ -7,6 +7,7 @@ password: CHANGE-ME          # the router's admin password (the one for its loca
 # full_every: 60             # seconds between full reads (devices, DHCP leases and reservations, SSIDs)
 # offline_grace: 60          # seconds a device that disappeared stays "online" before it's published offline:
                              # the router often loses a device for a moment (0: publish at once)
+# signal_step: 3            # dBm: a device's Wi-Fi signal is republished only when it changed by more than this
 
 mqtt:
   host: 127.0.0.1

@@ -76,7 +76,7 @@ def mesh(devices: list[dict]) -> list[dict]:
 
 
 def clients(devices: list[dict], lan: dict | None, leases: list[dict] | None, main: str, guest: str,
-            previous: dict[str, dict], now: float, signals: dict[str, int] | None = None) -> dict[str, dict]:
+            previous: dict[str, dict], now: float, signals: dict[str, int] | None = None, signal_step: float = 3.0) -> dict[str, dict]:
     """MAC → {"ssid", "online", "config"} for every client the router lists. `previous` is what's published
     now (MAC → {"ssid", "online", "config"}): where an offline client was last seen, its last address, and
     since when it's been online/offline."""
@@ -124,7 +124,7 @@ def clients(devices: list[dict], lan: dict | None, leases: list[dict] | None, ma
                 "connection": "wired" if kind == "wired" else "wireless" if kind else "",
                 "band": i.get("band") or "",
                 "node": node_label(c.get("parentDeviceID")) if online else "",
-                "signal": _signal((signals or {}).get(mac)) if online and kind != "wired" else None,
+                "signal": _signal((signals or {}).get(mac), pc.get("signal"), signal_step) if online and kind != "wired" else None,
                 "manufacturer": prop(d, "userDeviceManufacturer") or model.get("manufacturer") or "",
                 "model": prop(d, "userDeviceModelNumber") or model.get("modelNumber") or "",
                 "type": prop(d, "userDeviceType") or model.get("deviceType") or "",
@@ -138,9 +138,14 @@ def clients(devices: list[dict], lan: dict | None, leases: list[dict] | None, ma
     return out
 
 
-def _signal(v):
-    """Wi-Fi signal in dBm, rounded to 5 so the retained topic doesn't change with every flutter (None: wired / unknown)."""
-    return int(round(v / 5.0) * 5) if isinstance(v, (int, float)) and v < 0 else None
+def _signal(v, published=None, step: float = 3.0):
+    """Wi-Fi signal in dBm as the router reports it. The value already published stays until the signal moved by
+    more than `step` dBm, so the retained topic doesn't change with every flutter (None: wired / unknown)."""
+    if not isinstance(v, (int, float)) or v >= 0:
+        return None
+    if isinstance(published, (int, float)) and abs(v - published) <= step:
+        return published
+    return int(round(v))
 
 
 def wifi_signals(out: dict | None) -> dict[str, int]:
