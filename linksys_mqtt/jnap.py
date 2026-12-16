@@ -25,6 +25,14 @@ import urllib.request
 from .model import mac_of
 
 
+def reservation_description(name: str, limit: int = 63) -> str:
+    """A device name as a DHCP reservation description the router accepts: letters, digits and dashes
+    only (it answers ErrorReservationDescriptionInvalid to spaces), e.g. "Nuki - Entrance" → "Nuki-Entrance"."""
+    desc = re.sub(r"['’`]", "", name or "")
+    desc = re.sub(r"[^A-Za-z0-9]+", "-", desc).strip("-")
+    return desc[:limit].rstrip("-")
+
+
 class JnapError(Exception):
     pass
 
@@ -88,7 +96,7 @@ class Jnap:
                 raise JnapError(f"Only addresses on the household network ({net}) can be reserved")
             if any(r.get("ipAddress") == ip for r in others):
                 raise JnapError(f"{ip} is already reserved for another device")
-            desc = re.sub(r"[^A-Za-z0-9 _-]", "", description).strip()[: lan.get("maxDHCPReservationDescriptionLength", 63)] or mac.replace(":", "")
+            desc = reservation_description(description, lan.get("maxDHCPReservationDescriptionLength", 63)) or mac.replace(":", "")
             others.append({"macAddress": mac, "ipAddress": ip, "description": desc})
         dhcp["reservations"] = others
         payload = {k: lan[k] for k in ("ipAddress", "networkPrefixLength", "hostName", "isDHCPEnabled")}

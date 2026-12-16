@@ -270,3 +270,13 @@ def test_config():
     assert c.mqtt.prefix == "net/linksys" and c.poll == 5 and c.full_every == 60 and c.offline_grace == 60 and c.username == "admin"
     with pytest.raises(ConfigError):
         parse_config({"router": "r", "password": "p", "poll": 0.5})
+
+
+def test_reservation_description():
+    from linksys_mqtt.jnap import reservation_description as rd
+    assert rd("Nuki - Entrance") == "Nuki-Entrance"
+    assert rd("Adi's iPhone") == "Adis-iPhone"
+    assert rd("Old_Laptop (2)") == "Old-Laptop-2"
+    assert rd("espresense-doorman") == "espresense-doorman"
+    assert rd("  ") == "" and rd("") == ""
+    assert rd("a b c", limit=3) == "a-b"
