@@ -7,6 +7,7 @@
     linksys/$status                      "online" / "offline" (also the last-will)     (retained)
 
     linksys/<ssid>/<MAC>/name/set        the name in the Linksys app ("" removes it)
+    linksys/<ssid>/<MAC>/type/set        the type (icon) in the Linksys app, e.g. "smartphone" ("" = the router's guess)
     linksys/<ssid>/<MAC>/reserve/set     reserve this IP for it in DHCP ("" removes the reservation)
     linksys/<ssid>/<MAC>/forget/set      make the router forget it (only while it's not connected)
     linksys/$reboot/set                  restart the whole Wi‑Fi system
@@ -46,7 +47,7 @@ from .jnap import Jnap, JnapError
 log = logging.getLogger("bridge")
 
 FAILS_BEFORE_OFFLINE = 3
-ACTIONS = ("name", "reserve", "forget")
+ACTIONS = ("name", "type", "reserve", "forget")
 
 
 class Bridge:
@@ -216,6 +217,8 @@ class Bridge:
             raise JnapError("The router doesn't list that device")
         if a == "name":
             await self.jnap.rename(d["deviceID"], cmd["value"])
+        elif a == "type":
+            await self.jnap.set_type(d["deviceID"], cmd["value"])
         elif a == "reserve":
             await self.jnap.reserve(cmd["mac"], cmd["value"] or None, cmd["description"] or model.device_name(d))
         elif a == "forget":

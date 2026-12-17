@@ -103,6 +103,9 @@ class FakeJnap:
     async def rename(self, device_id, name):
         self.calls.append(("rename", device_id, name))
 
+    async def set_type(self, device_id, kind):
+        self.calls.append(("type", device_id, kind))
+
     async def reserve(self, mac, ip, description=""):
         self.calls.append(("reserve", mac, ip, description))
 
@@ -180,6 +183,8 @@ def test_commands():
     assert p("linksys/Experience/AA:BB:CC:00:00:01", "online") is None
     run(b.run_command(p("linksys/Experience/AA:BB:CC:00:00:01/name/set", "")))
     assert b.jnap.calls[-1] == ("rename", "d1", "")
+    run(b.run_command(p("linksys/Experience/AA:BB:CC:00:00:01/type/set", '{"value": "smartphone", "request": "r2"}')))
+    assert b.jnap.calls[-1] == ("type", "d1", "smartphone")
     run(b.run_command(p("linksys/Experience/AA:BB:CC:00:00:04/reserve/set", "192.168.1.90")))
     assert b.jnap.calls[-1] == ("reserve", "AA:BB:CC:00:00:04", "192.168.1.90", "Old Laptop")
     with pytest.raises(JnapError, match="connected"):

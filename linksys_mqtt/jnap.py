@@ -8,7 +8,7 @@
 Read: devicelist/GetDevices3 (with {"sinceRevision": n}: only what changed since), router/GetLANSettings
 (DHCP reservations), router/GetDHCPClientLeases (hostnames), wirelessap/GetRadioInfo (SSID),
 guestnetwork/GetGuestRadioSettings (guest SSID).
-Write: devicelist/SetDeviceProperties (the name in the Linksys app), devicelist/DeleteDevice (forget an
+Write: devicelist/SetDeviceProperties (the name and type in the Linksys app), devicelist/DeleteDevice (forget an
 offline device), router/SetLANSettings (DHCP reservations; everything else sent back as it was),
 core/Reboot (restart the whole mesh, like "Restart Network" in the app).
 """
@@ -73,6 +73,16 @@ class Jnap:
             raise JnapError("A name has at most 60 characters")
         body = ({"deviceID": device_id, "propertiesToModify": [{"name": "userDeviceName", "value": name}]} if name
                 else {"deviceID": device_id, "propertiesToRemove": ["userDeviceName"]})
+        await self.post("devicelist/SetDeviceProperties", body)
+
+    async def set_type(self, device_id: str, kind: str) -> None:
+        """The device type the Linksys app shows (its icon): one of the app's own values, like "smartphone",
+        "laptop-mac" or "net-camera"; "" removes it, so the router's own guess shows again."""
+        kind = kind.strip()
+        if kind and not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", kind) or len(kind) > 40:
+            raise JnapError("Not a Linksys device type")
+        body = ({"deviceID": device_id, "propertiesToModify": [{"name": "userDeviceType", "value": kind}]} if kind
+                else {"deviceID": device_id, "propertiesToRemove": ["userDeviceType"]})
         await self.post("devicelist/SetDeviceProperties", body)
 
     async def forget(self, device_id: str) -> None:

@@ -65,6 +65,7 @@ Publish to a client's topic plus the action and `/set`:
 | Topic | Payload | Does |
 |---|---|---|
 | `linksys/<ssid>/<MAC>/name/set` | a name, or empty | sets (or removes) the name in the Linksys app |
+| `linksys/<ssid>/<MAC>/type/set` | a Linksys app type, e.g. `smartphone`, `laptop-mac`, `net-camera`, or empty | sets the device type (icon) in the Linksys app; empty goes back to the router's guess |
 | `linksys/<ssid>/<MAC>/reserve/set` | an IP, or empty | reserves that address for it in DHCP (or removes its reservation) |
 | `linksys/<ssid>/<MAC>/forget/set` | anything | makes the router forget it – only while it isn't connected |
 | `linksys/$reboot/set` | anything | restarts the whole Wi‑Fi system (everything is offline for 3–5 minutes) |
