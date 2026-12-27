@@ -25,7 +25,8 @@ PI = {"deviceID": "d3", "friendlyName": "homepi", "knownInterfaces": [{"macAddre
 OLD = {"deviceID": "d4", "friendlyName": "Old Laptop", "knownInterfaces": [{"macAddress": "AA:BB:CC:00:00:04", "interfaceType": "Wireless"}],
        "connections": []}
 LAN = {"ipAddress": "192.168.1.1", "networkPrefixLength": 24, "hostName": "Linksys", "isDHCPEnabled": True,
-       "dhcpSettings": {"reservations": [{"macAddress": "AA:BB:CC:00:00:03", "ipAddress": "192.168.1.72", "description": "homepi"}]}}
+       "dhcpSettings": {"reservations": [{"macAddress": "AA:BB:CC:00:00:03", "ipAddress": "192.168.1.72", "description": "homepi"},
+                                          {"macAddress": "AA:BB:CC:00:00:99", "ipAddress": "192.168.1.101", "description": "KNX"}]}}
 LEASES = [{"macAddress": "AA:BB:CC:00:00:02", "hostName": "Galaxy-A73", "ipAddress": "192.168.3.20"},
           {"macAddress": "AA:BB:CC:00:00:04", "hostName": "old-laptop", "ipAddress": "192.168.1.90"}]
 
@@ -66,6 +67,13 @@ def test_ssids_and_mesh_and_networks():
     assert [(n["location"], n["online"], n["role"]) for n in m] == [("Ground Floor", True, "Master"), ("Attic", False, "Slave")]
     assert model.networks(LAN, "Experience", "Friends", True) == {
         "Experience": {"guest": False, "subnet": "192.168.1.0/24", "router": "192.168.1.1"}, "Friends": {"guest": True, "enabled": True}}
+
+
+def test_reservations_skips_known_clients():
+    state = model.clients([PI], LAN, [], "Experience", "Friends", {}, 1000)
+    r = model.reservations(LAN, state)
+    assert r == [{"mac": "AA:BB:CC:00:00:99", "ip": "192.168.1.101", "name": "KNX"}]   # homepi is already a known client
+    assert model.reservations(None, {}) == []
 
 
 def test_topics_and_stale():

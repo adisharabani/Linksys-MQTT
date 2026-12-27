@@ -114,7 +114,7 @@ class Bridge:
         state = model.clients(devs, self.lan, self.leases, self.main, self.guest, previous, now, self.signals, self.cfg.signal_step)
         self._hold_missing(state, previous, now)
         nets = model.networks(self.lan, self.main, self.guest, self.guest_enabled)
-        return model.desired(self.p, state, model.mesh(devs), nets), state
+        return model.desired(self.p, state, model.mesh(devs), nets, self.lan), state
 
     def _hold_missing(self, state: dict[str, dict], previous: dict[str, dict], now: float) -> None:
         """The grace time: a client published as online that the router no longer lists as connected stays as

@@ -177,9 +177,20 @@ def networks(lan: dict | None, main: str, guest: str, guest_enabled: bool) -> di
     return out
 
 
-def desired(prefix: str, state: dict[str, dict], mesh_nodes: list[dict], nets: dict) -> dict[str, str]:
+def reservations(lan: dict | None, state: dict[str, dict]) -> list[dict]:
+    """DHCP reservations for a MAC the router never lists as a client (a device with a static IP set on
+    itself, like a KNX gateway, or something only sometimes bridged onto the network): [{"mac", "ip",
+    "name"}], by address. A MAC the router does list has its reservation under its own $config already."""
+    lan = lan or {}
+    known = set(state)
+    out = [{"mac": mac_of(r.get("macAddress")), "ip": r.get("ipAddress") or "", "name": (r.get("description") or "").strip()}
+           for r in (lan.get("dhcpSettings") or {}).get("reservations") or []]
+    return sorted((r for r in out if r["mac"] and r["mac"] not in known), key=lambda r: _addr(r["ip"]) or ipaddress.ip_address(0))
+
+
+def desired(prefix: str, state: dict[str, dict], mesh_nodes: list[dict], nets: dict, lan: dict | None = None) -> dict[str, str]:
     """Topic → payload for everything the bridge publishes (retained)."""
-    out = {f"{prefix}/$mesh": dumps(mesh_nodes), f"{prefix}/$networks": dumps(nets)}
+    out = {f"{prefix}/$mesh": dumps(mesh_nodes), f"{prefix}/$networks": dumps(nets), f"{prefix}/$reservations": dumps(reservations(lan, state))}
     for mac, c in state.items():
         out[f"{prefix}/{c['ssid']}/{mac}"] = "online" if c["online"] else "offline"
         out[f"{prefix}/{c['ssid']}/{mac}/$config"] = dumps(c["config"])
