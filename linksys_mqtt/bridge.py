@@ -247,15 +247,22 @@ class Bridge:
 
     # ------------------------------------------------------------------ run
     async def run(self) -> None:
-        delay = 2
+        delay = 1
+        loop = asyncio.get_running_loop()
         while True:
+            began = loop.time()
             try:
                 await self._session()
-                delay = 2
             except asyncio.CancelledError:
                 raise
             except Exception as e:
+                # a session always ends with an error (the broker went away), so the wait starts over when
+                # it had been up for a while: back within a second or two of a broker restart, not 30 s later
+                if loop.time() - began > 60:
+                    delay = 1
                 log.warning("broker connection: %s; retrying in %ss", e, delay)
+            else:
+                delay = 1
             await asyncio.sleep(delay)
             delay = min(delay * 2, 30)
 
