@@ -118,19 +118,18 @@ class Bridge:
 
     def _hold_missing(self, state: dict[str, dict], previous: dict[str, dict], now: float) -> None:
         """The grace time: a client published as online that the router no longer lists as connected stays as
-        it's published until `offline_grace` seconds have passed; then it goes offline, since when it was first missed."""
-        grace = self.cfg.offline_grace
+        it's published until `offline_grace` seconds have passed (`offline_grace_for` gives single devices their
+        own time); then it goes offline, since when it was first missed."""
         for mac in list(self.missing):
             c = state.get(mac)
             if c is None or c["online"]:   # forgotten by the router, or back
                 missed = self.missing.pop(mac)
                 if c:
                     log.info("back after %ds, never published as offline: %s (%s)", now - missed, c["config"]["name"], mac)
-        if grace <= 0:
-            return
         for mac, c in state.items():
             prev = previous.get(mac) or {}
-            if c["online"] or prev.get("online") is not True or "config" not in prev:
+            grace = self._grace(mac)
+            if grace <= 0 or c["online"] or prev.get("online") is not True or "config" not in prev:
                 continue
             missed = self.missing.setdefault(mac, now)
             if now - missed < grace:
@@ -142,7 +141,10 @@ class Bridge:
     def grace_due(self, now: float | None = None) -> bool:
         """Some client's grace time is over: publish, even though the router reports nothing new."""
         now = now if now is not None else time.time()
-        return any(now - t >= self.cfg.offline_grace for t in self.missing.values())
+        return any(now - t >= self._grace(mac) for mac, t in self.missing.items())
+
+    def _grace(self, mac: str) -> float:
+        return self.cfg.offline_grace_for.get(mac.upper(), self.cfg.offline_grace)
 
     async def publish_state(self, client: aiomqtt.Client, now: float | None = None) -> int:
         """Publish what differs from the broker; clear clients that are gone. Returns how many messages."""

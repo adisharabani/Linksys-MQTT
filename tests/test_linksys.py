@@ -293,3 +293,28 @@ def test_reservation_description():
     assert rd("espresense-doorman") == "espresense-doorman"
     assert rd("  ") == "" and rd("") == ""
     assert rd("a b c", limit=3) == "a-b"
+
+
+def test_grace_time_of_its_own_for_one_device():
+    """`offline_grace_for`: a device that drops out for minutes at a time (a sleeping wired TV) gets a longer wait."""
+    run = asyncio.run
+    cfg = parse_config({"router": "192.168.1.1", "password": "x", "offline_grace": 60,
+                        "offline_grace_for": {"aa:bb:cc:00:00:01": 360}})
+    assert cfg.offline_grace_for == {"AA:BB:CC:00:00:01": 360.0}
+    b, client = make(grace=60)
+    b.cfg = cfg
+    topic = "linksys/Experience/AA:BB:CC:00:00:01"
+    run(b.read_full())
+    run(b.publish_state(client, now=1000))
+    client.sent.clear()
+    b.jnap.revision, b.jnap.changes = 11, {"devices": [{**PHONE, "connections": []}], "deletedDeviceIDs": []}
+    run(b.read_changes())
+    assert run(b.publish_state(client, now=1010)) == 0
+    assert run(b.publish_state(client, now=1300)) == 0 and not b.grace_due(1300)      # long past the usual 60 s
+    assert b.grace_due(1370)
+    run(b.publish_state(client, now=1371))
+    sent = {t: p for t, p, r in client.sent}
+    assert sent[topic] == "offline" and json.loads(sent[topic + "/$config"])["since"] == 1010
+    for bad in ({"TV": 300}, {"AA:BB:CC:00:00:01": -1}, ["x"]):
+        with pytest.raises(ConfigError):
+            parse_config({"router": "r", "password": "x", "offline_grace_for": bad})

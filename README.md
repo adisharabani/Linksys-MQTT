@@ -80,7 +80,9 @@ service re-reads the router, so its topics already show the change when the resu
 
 Copy `config.example.yaml`. `router` (the main node's address) and `password` (the router's admin
 password) are required. Optional: `poll`, `full_every`, and `offline_grace` (seconds a device that
-disappeared stays `online` before it's published `offline`; 0 publishes at once).
+disappeared stays `online` before it's published `offline`; 0 publishes at once), and `offline_grace_for`
+(a grace time of its own for single devices, `"MAC": seconds` – for one that drops off the network for
+minutes at a time, like a wired TV in standby).
 
 ## Run
 
