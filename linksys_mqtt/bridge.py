@@ -47,7 +47,16 @@ from .jnap import Jnap, JnapError
 log = logging.getLogger("bridge")
 
 FAILS_BEFORE_OFFLINE = 3
+MAX_RETRY_WAIT = 60   # seconds between tries, at most, while the router keeps failing
 ACTIONS = ("name", "type", "reserve", "forget")
+
+
+def poll_wait(poll: float, fails: int) -> float:
+    """Seconds until the next read: `poll`, doubling with every failed read in a row up to MAX_RETRY_WAIT, so a
+    struggling router isn't asked at full speed; the first good read brings it back to `poll`."""
+    if fails < 2:
+        return poll
+    return max(poll, min(poll * 2 ** min(fails - 1, 10), MAX_RETRY_WAIT))
 
 
 class Bridge:
@@ -327,9 +336,10 @@ class Bridge:
             except asyncio.CancelledError:
                 raise
             except Exception:
+                fails += 1
                 log.exception("poll cycle failed")
             self._poll_now.clear()
             try:
-                await asyncio.wait_for(self._poll_now.wait(), self.cfg.poll)
+                await asyncio.wait_for(self._poll_now.wait(), poll_wait(self.cfg.poll, fails))
             except asyncio.TimeoutError:
                 pass

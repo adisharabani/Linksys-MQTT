@@ -4,7 +4,8 @@ import json
 import pytest
 
 from linksys_mqtt import model
-from linksys_mqtt.bridge import Bridge
+from linksys_mqtt import bridge as bridge_mod
+from linksys_mqtt.bridge import Bridge, poll_wait
 from linksys_mqtt.config import ConfigError, parse_config
 from linksys_mqtt.jnap import JnapError
 
@@ -274,6 +275,43 @@ def test_nothing_cleared_while_the_router_is_down():
     with pytest.raises(OSError):
         asyncio.run(b.read_full())
     assert client.sent == []
+
+
+def test_waits_longer_while_the_router_keeps_failing():
+    assert [poll_wait(5, n) for n in (0, 1, 2, 3, 4, 5, 5000)] == [5, 5, 10, 20, 40, 60, 60]
+    assert poll_wait(90, 4) == 90   # never sooner than the normal pace
+
+
+def test_poller_eases_off_and_returns_to_normal(monkeypatch):
+    """Failed reads space out; the first good read is back to the normal pace (and says online again)."""
+    b, client = make()
+    waits = []
+
+    async def no_sleep(_):
+        pass
+
+    async def fake_wait_for(aw, timeout):
+        aw.close()
+        waits.append(timeout)
+        b.jnap.fail = len(waits) < 4
+        if len(waits) == 5:
+            raise asyncio.CancelledError
+        raise asyncio.TimeoutError
+
+    b.jnap.fail = True
+    monkeypatch.setattr(bridge_mod.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(bridge_mod.asyncio, "wait_for", fake_wait_for)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(b._poller(client))
+    assert waits == [5, 10, 20, 40, 5]
+    assert [p for t, p, _ in client.sent if t == "linksys/$status"] == ["offline", "online"]
+
+
+def test_reboot_works_while_the_device_list_fails():
+    b, _ = make()
+    b.jnap.fail = True
+    asyncio.run(b.run_command(b.parse_command("linksys/$reboot/set", '{"request": "r1"}')))
+    assert b.jnap.calls == [("reboot",)]
 
 
 def test_config():
